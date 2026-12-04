@@ -322,8 +322,13 @@ MTL_UNSUPPORTED_CLASS
 		_installName = nil;
 		_type = MTLLibraryTypeExecutable;
 
-		// TODO: function names. this requires a change in Indium.
-		_functionNames = nil;
+		// The library's function names, from Indium::Library::functionNames()
+		// (m5-freebsd: the native AGX Indium implements it).
+		NSMutableArray<NSString*>* names = [NSMutableArray new];
+		for (const auto& name: _library->functionNames()) {
+			[names addObject: [NSString stringWithUTF8String: name.c_str()]];
+		}
+		_functionNames = names;
 
 		_device = [device retain];
 	}

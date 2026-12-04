@@ -11,6 +11,25 @@ remove_sdk_framework(MetalPerformanceShaders)
 # header even when it is built without Metal support, so this is needed either way.
 include(deps/mslc/sources.cmake)
 
+# Native kernel (m5-freebsd: FreeBSD with darwin.ko on Apple silicon): Metal on
+# the AGX driver itself. Indium is implemented natively (mesa-aurora's
+# indium_agx, built as Mach-O with the other native libraries,
+# DARLING_NATIVE_MACHO_LIBS) instead of on Vulkan, so neither the Vulkan
+# indium nor mslc is built; Metal.framework links that dylib through the
+# public Indium headers here.
+set(METAL_AGX OFF)
+set(_indium_agx "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/libindium_agx.dylib")
+if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS AND EXISTS "${_indium_agx}")
+	set(METAL_AGX ON)
+	set(BUILD_METAL OFF)
+	add_library(indium SHARED IMPORTED)
+	set_target_properties(indium PROPERTIES
+		IMPORTED_LOCATION "${_indium_agx}"
+		INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/deps/indium/include"
+	)
+	message(STATUS "Metal: native AGX Indium (${_indium_agx})")
+endif()
+
 if (BUILD_METAL)
 	add_subdirectory(deps/indium)
 
@@ -68,7 +87,7 @@ generate_sdk_framework(Metal
 	HEADER "include/Metal"
 )
 
-if (BUILD_METAL)
+if (BUILD_METAL OR METAL_AGX)
 	set(METAL_LINK_INDIUM indium)
 	set(METAL_LINK_MSLC "")
 else()
@@ -166,7 +185,7 @@ target_include_directories(Metal_private INTERFACE
 	private-include
 )
 
-if (BUILD_METAL)
+if (BUILD_METAL OR METAL_AGX)
 	target_compile_definitions(Metal PUBLIC
 		DARLING_METAL_ENABLED=1
 	)
