@@ -22,7 +22,9 @@ set(_indium_agx "${DARLING_NATIVE_MACHO_LIBS}/usr/lib/native/libindium_agx.dylib
 if (DARLING_NATIVE_KERNEL AND DARLING_NATIVE_MACHO_LIBS AND EXISTS "${_indium_agx}")
 	set(METAL_AGX ON)
 	set(BUILD_METAL OFF)
-	add_library(indium SHARED IMPORTED)
+	# GLOBAL: QuartzCore (src/external/cocotron, configured before this
+	# directory) links it for IndiumKit, which the dylib also implements
+	add_library(indium SHARED IMPORTED GLOBAL)
 	set_target_properties(indium PROPERTIES
 		IMPORTED_LOCATION "${_indium_agx}"
 		INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/deps/indium/include"
