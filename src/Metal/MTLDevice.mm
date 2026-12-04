@@ -21,6 +21,7 @@
 #import <Metal/MTLSamplerStateInternal.h>
 #import <Metal/MTLEventInternal.h>
 #import <Metal/MTLFenceInternal.h>
+#import <Metal/MTLIndirectCommandBufferInternal.h>
 #import <Metal/MTLDepthStencilDescriptorInternal.h>
 #import <Metal/MTLDeviceInfo.h>
 #import <Metal/MTLCompileOptions.h>
@@ -1068,6 +1069,32 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		return nil;
 	}
 	return [[MTLFenceInternal alloc] initWithFence: fence device: self];
+}
+
+- (id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
+                                                       maxCommandCount: (NSUInteger)maxCount
+                                                               options: (MTLResourceOptions)options
+{
+	if (!descriptor) {
+		return nil;
+	}
+	Indium::IndirectCommandBufferDescriptor d;
+	// MTLIndirectCommandType's bits are Indium's
+	d.commandTypes = static_cast<Indium::IndirectCommandType>(descriptor.commandTypes);
+	d.inheritPipelineState = descriptor.inheritPipelineState;
+	d.inheritBuffers = descriptor.inheritBuffers;
+	d.maxVertexBufferBindCount = descriptor.maxVertexBufferBindCount;
+	d.maxFragmentBufferBindCount = descriptor.maxFragmentBufferBindCount;
+	d.maxKernelBufferBindCount = descriptor.maxKernelBufferBindCount;
+	auto buffer = _device->newIndirectCommandBuffer(d, maxCount, static_cast<Indium::ResourceOptions>(options));
+	if (!buffer) {
+		NSLog(@"MTLDevice: -newIndirectCommandBufferWithDescriptor: (command types %#lx, inherit pipeline state %d, "
+			@"buffers %d, %lu commands) returns nil: the Indium cannot make it",
+			(unsigned long)descriptor.commandTypes, descriptor.inheritPipelineState, descriptor.inheritBuffers,
+			(unsigned long)maxCount);
+		return nil;
+	}
+	return [[MTLIndirectCommandBufferInternal alloc] initWithIndirectCommandBuffer: buffer device: self resourceOptions: options];
 }
 
 - (id<MTLCommandQueue>)newCommandQueue

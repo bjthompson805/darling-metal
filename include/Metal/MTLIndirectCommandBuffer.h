@@ -7,6 +7,7 @@
 #import <Foundation/Foundation.h>
 
 #import <Metal/MTLDefines.h>
+#import <Metal/MTLResource.h>
 
 METAL_DECLARATIONS_BEGIN
 
@@ -21,13 +22,18 @@ typedef NS_OPTIONS(NSUInteger, MTLIndirectCommandType) {
 	MTLIndirectCommandTypeDrawMeshThreads = 1 << 8,
 };
 
+// The range of commands executeCommandsInBuffer:indirectBuffer:indirectBufferOffset: reads from GPU memory.
+typedef struct {
+	uint32_t location;
+	uint32_t length;
+} MTLIndirectCommandBufferExecutionRange;
+
 /**
- * Describes an indirect command buffer to allocate.
+ * Describes an indirect command buffer to allocate. A stored value is returned unchanged.
  *
- * A stored value is returned unchanged. The buffer is not provided: indium has
- * no indirect command buffer, no indirect command encoder and nowhere to put
- * the encoded commands, so
- * -[MTLDevice newIndirectCommandBufferWithDescriptor:] is not declared.
+ * The native AGX Indium makes buffers of draws (Draw, DrawIndexed) that inherit both the pipeline state and the
+ * buffers, encoded by a kernel (render_command); -[MTLDevice newIndirectCommandBufferWithDescriptor:...] returns nil
+ * for anything else, and for an Indium without indirect command buffers.
  */
 MTL_EXPORT
 @interface MTLIndirectCommandBufferDescriptor : NSObject <NSCopying>
@@ -38,6 +44,16 @@ MTL_EXPORT
 @property(nonatomic) NSUInteger maxFragmentBufferBindCount;
 @property(nonatomic) NSUInteger maxKernelBufferBindCount;
 @property(nonatomic) MTLIndirectCommandType commandTypes;
+
+@end
+
+@protocol MTLIndirectCommandBuffer <MTLResource>
+
+// The number of commands (maxCommandCount).
+@property(readonly) NSUInteger size;
+
+// Makes the commands in `range` empty: executing one does nothing.
+- (void)resetWithRange: (NSRange)range;
 
 @end
 

@@ -8,6 +8,7 @@
 #import <IOSurface/IOSurfaceRef.h>
 
 #import <Metal/MTLResource.h>
+#import <Metal/MTLIndirectCommandBuffer.h>
 #import <Metal/MTLPixelFormat.h>
 #import <Metal/MTLTexture.h>
 #import <Metal/MTLTypes.h>
@@ -327,6 +328,11 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 /* The event the handle names, as an object of its own that shares the value; nil for a handle of another device. */
 - (nullable id<MTLSharedEvent>)newSharedEventWithHandle: (MTLSharedEventHandle*)sharedEventHandle;
 - (id<MTLFence>)newFence;
+
+/* nil when the Indium cannot make the buffer (see MTLIndirectCommandBufferDescriptor). */
+- (nullable id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
+                                                                maxCommandCount: (NSUInteger)maxCount
+                                                                        options: (MTLResourceOptions)options;
 
 - (id<MTLBuffer>)newBufferWithLength: (NSUInteger)length
                              options: (MTLResourceOptions)options;

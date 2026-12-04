@@ -1198,6 +1198,21 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->drawIndexedPrimitives(static_cast<Indium::PrimitiveType>(primitiveType), static_cast<Indium::IndexType>(indexType), MTLBufferGetIndium(indexBuffer), indexBufferOffset, MTLBufferGetIndium(indirectBuffer), indirectBufferOffset);
 }
 
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                      withRange: (NSRange)executionRange
+{
+	_encoder->executeCommandsInBuffer(MTLIndirectCommandBufferGetIndium(indirectCommandBuffer),
+		Indium::Range<size_t> { executionRange.location, executionRange.length });
+}
+
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                 indirectBuffer: (id<MTLBuffer>)indirectRangeBuffer
+           indirectBufferOffset: (NSUInteger)indirectBufferOffset
+{
+	_encoder->executeCommandsInBuffer(MTLIndirectCommandBufferGetIndium(indirectCommandBuffer),
+		MTLBufferGetIndium(indirectRangeBuffer), indirectBufferOffset);
+}
+
 // Every resource is resident for the GPU, so the residency itself needs nothing. What the draws that follow reach
 // through an argument buffer or a heap is not visible to Indium, so it is declared to the encoder, which orders
 // the work that uses those resources. A resource that is not tracked gets no ordering from it.

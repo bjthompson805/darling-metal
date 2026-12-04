@@ -11,10 +11,11 @@
 #import <Metal/MTLBufferInternal.h>
 #import <Metal/MTLTextureInternal.h>
 #import <Metal/MTLHeapInternal.h>
+#import <Metal/MTLIndirectCommandBufferInternal.h>
 #include <vector>
 
-// The Indium resource behind a buffer or texture, or null for any other object. Resources the encoders are told
-// about with useResource: and memoryBarrierWithResources: are converted with these.
+// The Indium resource behind a buffer, texture or indirect command buffer, or null for any other object. Resources
+// the encoders are told about with useResource: and memoryBarrierWithResources: are converted with these.
 NS_INLINE
 std::shared_ptr<Indium::Resource> MTLResourceGetIndium(id<MTLResource> object) {
 	if (object == nil) {
@@ -25,6 +26,9 @@ std::shared_ptr<Indium::Resource> MTLResourceGetIndium(id<MTLResource> object) {
 	}
 	if (auto& texture = MTLTextureGetIndium((id<MTLTexture>)object)) {
 		return texture;
+	}
+	if (auto icb = MTLIndirectCommandBufferGetIndium((id<MTLIndirectCommandBuffer>)object)) {
+		return icb;
 	}
 	return nullptr;
 };

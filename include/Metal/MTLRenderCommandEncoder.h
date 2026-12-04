@@ -39,6 +39,7 @@ typedef struct {
 	uint32_t baseInstance;
 } MTLDrawIndexedPrimitivesIndirectArguments;
 
+@protocol MTLIndirectCommandBuffer;
 @class MTLRenderPassColorAttachmentDescriptorArray;
 @class MTLRenderPassDepthAttachmentDescriptor;
 @class MTLRenderPassStencilAttachmentDescriptor;
@@ -414,6 +415,14 @@ MTL_EXPORT
             indexBufferOffset: (NSUInteger)indexBufferOffset
                indirectBuffer: (id<MTLBuffer>)indirectBuffer
          indirectBufferOffset: (NSUInteger)indirectBufferOffset;
+
+// The commands of an indirect command buffer in a range, or in the range the GPU reads from indirectRangeBuffer
+// (an MTLIndirectCommandBufferExecutionRange) when they run, with the encoder's pipeline state and buffers.
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                      withRange: (NSRange)executionRange;
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                 indirectBuffer: (id<MTLBuffer>)indirectRangeBuffer
+           indirectBufferOffset: (NSUInteger)indirectBufferOffset;
 
 // The resources the draws that follow use through an argument buffer or a heap. Every resource is resident
 // here; the declaration tells the encoder what to order the work by.

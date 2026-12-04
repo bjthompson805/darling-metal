@@ -16,12 +16,14 @@ METAL_DECLARATIONS_BEGIN
 @protocol MTLSamplerState;
 @protocol MTLRenderPipelineState;
 @protocol MTLComputePipelineState;
+@protocol MTLIndirectCommandBuffer;
 
 /**
  * Writes resources into an argument buffer at the layout a function's argument buffer has.
  *
- * Only the protocol is declared: -[MTLFunction newArgumentEncoderWithBufferIndex:] returns nil (see MTLLibrary.mm),
- * as indium does not give the argument buffer layout an encoder needs.
+ * -[MTLFunction newArgumentEncoderWithBufferIndex:] returns one when the Indium gives the layout (the native AGX
+ * Indium does, from the function's metadata), nil otherwise. The AGX Indium encodes indirect command buffers so far;
+ * the other setters log that they are not implemented.
  */
 @protocol MTLArgumentEncoder <NSObject>
 
@@ -42,6 +44,7 @@ METAL_DECLARATIONS_BEGIN
 - (void)setRenderPipelineState: (nullable id<MTLRenderPipelineState>)pipeline atIndex: (NSUInteger)index;
 - (void)setComputePipelineState: (nullable id<MTLComputePipelineState>)pipeline atIndex: (NSUInteger)index;
 - (nullable id<MTLArgumentEncoder>)newArgumentEncoderForBufferAtIndex: (NSUInteger)index;
+- (void)setIndirectCommandBuffer: (nullable id<MTLIndirectCommandBuffer>)indirectCommandBuffer atIndex: (NSUInteger)index;
 
 @end
 
