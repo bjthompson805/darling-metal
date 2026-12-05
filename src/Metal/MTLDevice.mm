@@ -36,10 +36,14 @@
 #include <algorithm>
 
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <functional>
 #include <memory>
+#include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <string>
 #include <vector>
 
@@ -243,6 +247,42 @@ static NSError* MSLLibraryError(NSString* reason, MTLLibraryError code) {
 		NSLocalizedDescriptionKey: reason,
 	}];
 }
+
+#if defined(DARLING_NATIVE_KERNEL)
+// Apple's Metal compiler (Xcode's Metal toolchain, installed under the Darwin root), run as macOS
+// compiles source: MSL -> AIR (metal) -> metallib (metallib). It is used when it is installed,
+// mslc otherwise (the m1n1-env port's decision: Apple's compiler first, mslc as the fallback).
+static const char kAppleMetalBin[] = "/Library/Developer/Toolchains/Metal.xctoolchain/usr/bin";
+
+// Runs `args` (args[0] is the program) with stdout and stderr in `logPath`; whether it exited 0.
+static bool MTLRunTool(const std::vector<std::string>& args, const std::string& logPath)
+{
+	std::vector<char*> argv;
+	for (const std::string& a: args) {
+		argv.push_back(const_cast<char*>(a.c_str()));
+	}
+	argv.push_back(nullptr);
+	posix_spawn_file_actions_t actions;
+	posix_spawn_file_actions_init(&actions);
+	posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+	posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, logPath.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0600);
+	posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
+	pid_t pid;
+	extern char** environ;
+	int rc = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+	posix_spawn_file_actions_destroy(&actions);
+	if (rc != 0) {
+		return false;
+	}
+	int status;
+	while (waitpid(pid, &status, 0) < 0) {
+		if (errno != EINTR) {
+			return false;
+		}
+	}
+	return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+#endif
 
 MTL_EXTERN
 void MTLRemoveDeviceObserver(id<NSObject> observer) {
@@ -1289,6 +1329,91 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 	return [[MTLLibraryInternal alloc] initWithLibrary: lib device: self contents: bytes length: length];
 }
 
+#if defined(DARLING_NATIVE_KERNEL)
+// Compiles `utf8` (MSL) with Apple's toolchain into a metallib. *installed says whether the toolchain
+// is there; when it is not, nil comes back with no error and the caller uses mslc. The options'
+// language version becomes -std (the compiler's names: macos-metalM.m up to 2.4, metalM.m from 3.0;
+// with no options the compiler's own default), the math mode -fno-fast-math (safe) or -ffast-math
+// (fast; relaxed passes nothing, my choice), and the macros -D, as the Metal compiler takes them.
+- (NSData*)appleCompileSource: (NSData*)utf8
+                      options: (MTLCompileOptions*)options
+                    installed: (BOOL*)installed
+                        error: (NSError**)error
+{
+	std::string bin = kAppleMetalBin;
+	*installed = access((bin + "/metal").c_str(), X_OK) == 0 &&
+		access((bin + "/metallib").c_str(), X_OK) == 0;
+	if (!*installed) {
+		return nil;
+	}
+
+	std::vector<std::string> compile = { bin + "/metal" };
+	if (options != nil) {
+		unsigned major = (unsigned)(options.languageVersion >> 16);
+		unsigned minor = (unsigned)(options.languageVersion & 0xffff);
+		char std[48];
+		snprintf(std, sizeof(std), major >= 3 ? "-std=metal%u.%u" : "-std=macos-metal%u.%u", major, minor);
+		compile.push_back(std);
+		if (options.mathMode == MTLMathModeSafe) {
+			compile.push_back("-fno-fast-math");
+		} else if (options.mathMode == MTLMathModeFast) {
+			compile.push_back("-ffast-math");
+		}
+	}
+	NSDictionary* macros = options.preprocessorMacros;
+	for (id key in [macros.allKeys sortedArrayUsingSelector: @selector(compare:)]) {
+		id value = macros[key];
+		NSString* text = nil;
+		if ([value isKindOfClass: [NSString class]]) {
+			text = value;
+		} else if ([value isKindOfClass: [NSNumber class]]) {
+			text = [(NSNumber*)value stringValue];
+		}
+		if (![key isKindOfClass: [NSString class]] || text == nil) {
+			if (error) {
+				*error = MSLLibraryError(@"preprocessorMacros has a key that is not a string or a value that is neither a string nor a number",
+					MTLLibraryErrorCompileFailure);
+			}
+			return nil;
+		}
+		if (![self macroNameIsIdentifier: key]) {
+			continue;
+		}
+		compile.push_back(std::string("-D") + [key UTF8String] + "=" + [text UTF8String]);
+	}
+
+	char dir[PATH_MAX];
+	snprintf(dir, sizeof(dir), "%s/metal-XXXXXX", [NSTemporaryDirectory() fileSystemRepresentation]);
+	if (mkdtemp(dir) == nullptr) {
+		if (error) {
+			*error = MSLLibraryError(@"no temporary directory for the Metal compiler", MTLLibraryErrorInternal);
+		}
+		return nil;
+	}
+	const std::string d = dir;
+	const std::string src = d + "/source.metal", air = d + "/source.air", lib = d + "/source.metallib",
+		log = d + "/log.txt";
+	NSData* result = nil;
+	if ([utf8 writeToFile: [NSString stringWithUTF8String: src.c_str()] atomically: NO]) {
+		compile.insert(compile.end(), { "-c", src, "-o", air });
+		if (MTLRunTool(compile, log) && MTLRunTool({ bin + "/metallib", air, "-o", lib }, log)) {
+			result = [NSData dataWithContentsOfFile: [NSString stringWithUTF8String: lib.c_str()]];
+		}
+	}
+	if (result == nil && error) {
+		NSString* why = [NSString stringWithContentsOfFile: [NSString stringWithUTF8String: log.c_str()]
+		                                          encoding: NSUTF8StringEncoding error: nil];
+		*error = MSLLibraryError([NSString stringWithFormat: @"the Metal compiler could not compile the source: %@",
+			why.length ? why : @"(no output)"], MTLLibraryErrorCompileFailure);
+	}
+	for (const std::string& f: { src, air, lib, log }) {
+		unlink(f.c_str());
+	}
+	rmdir(dir);
+	return result;
+}
+#endif
+
 - (id<MTLLibrary>)newLibraryWithSource: (NSString*)source
                                options: (MTLCompileOptions*)options
                                  error: (NSError**)error
@@ -1314,6 +1439,19 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 		}
 		return nil;
 	}
+
+#if defined(DARLING_NATIVE_KERNEL)
+	{
+		BOOL installed = NO;
+		NSData* metallib = [self appleCompileSource: utf8 options: options installed: &installed error: error];
+		if (metallib != nil) {
+			return [self newLibraryWithBytes: metallib.bytes length: metallib.length error: error];
+		}
+		if (installed) {
+			return nil;	// the compiler refused the source: *error says why
+		}
+	}
+#endif
 
 	const MslcApi* mslc = LoadMslc();
 	if (mslc == nullptr) {
