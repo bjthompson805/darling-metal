@@ -6,6 +6,7 @@
 
 #import <Metal/MTLArgument.h>
 #import <Metal/MTLDevice.h>
+#import <Metal/MTLVertexDescriptor.h>
 
 #if DARLING_METAL_ENABLED
 #include <indium/indium.hpp>
@@ -21,6 +22,11 @@
 
 - (instancetype)initWithVertexFunction: (std::shared_ptr<Indium::Function>)vertexFunction
                       fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                               options: (MTLPipelineOption)options;
+// with the vertex descriptor whose buffers the vertex function's [[stage_in]] attributes read
+- (instancetype)initWithVertexFunction: (std::shared_ptr<Indium::Function>)vertexFunction
+                      fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                      vertexDescriptor: (MTLVertexDescriptor*)vertexDescriptor
                                options: (MTLPipelineOption)options;
 
 @end

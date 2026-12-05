@@ -118,6 +118,11 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 	}
 }
 
+// a texture argument's type, data type, depth and access from its MSL type name (defined below,
+// after describeTexture); false when the name is not a texture type
+static bool describeArgumentTexture(const std::string& typeName, MTLTextureType* type, MTLDataType* dataType,
+	BOOL* depth, MTLArgumentAccess* access);
+
 @implementation MTLArgument
 
 @synthesize name = _name;
@@ -126,6 +131,14 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 @synthesize bufferAlignment = _bufferAlignment;
 @synthesize bufferDataSize = _bufferDataSize;
 @synthesize bufferStructType = _bufferStructType;
+@synthesize bufferDataType = _bufferDataType;
+@synthesize access = _access;
+@synthesize arrayLength = _arrayLength;
+@synthesize textureType = _textureType;
+@synthesize textureDataType = _textureDataType;
+@synthesize depthTexture = _depthTexture;
+@synthesize threadgroupMemoryAlignment = _threadgroupMemoryAlignment;
+@synthesize threadgroupMemoryDataSize = _threadgroupMemoryDataSize;
 
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info options: (MTLPipelineOption)options
 {
@@ -134,17 +147,32 @@ static MTLArgumentType argumentTypeForKind(Indium::ArgumentKind kind)
 		_name = [[NSString alloc] initWithUTF8String: info.name.c_str()];
 		_type = argumentTypeForKind(info.kind);
 		_index = info.index;
+		_arrayLength = info.arrayLength ? info.arrayLength : 1;
+		_access = MTLArgumentAccessReadOnly;
 		if (_type == MTLArgumentTypeBuffer) {
 			_bufferAlignment = info.alignment;
 			_bufferDataSize = info.size;
+			_bufferDataType = info.members.empty() ? dataTypeForName(info.typeName) : MTLDataTypeStruct;
+			// Indium does not report a buffer's address space or access qualifier, so a buffer
+			// is reported as read-write, as MTLBufferBindingInternal does
+			_access = MTLArgumentAccessReadWrite;
 
 			// the layout of the pointee is only reported when it was asked for
 			if (options & MTLPipelineOptionBufferTypeInfo) {
 				_bufferStructType = [structTypeForArgument(info) retain];
 			}
+		} else if (_type == MTLArgumentTypeTexture) {
+			describeArgumentTexture(info.typeName, &_textureType, &_textureDataType, &_depthTexture, &_access);
 		}
 	}
 	return self;
+}
+
+// Indium does not describe the buffer's pointer type (as MTLBufferBindingInternal); a caller
+// asking whether the pointee is an argument buffer gets NO from nil
+- (MTLPointerType*)bufferPointerType
+{
+	return nil;
 }
 
 - (void)dealloc
@@ -321,6 +349,20 @@ static bool describeTexture(const std::string& typeName, TextureDescription& des
 	return true;
 }
 
+static bool describeArgumentTexture(const std::string& typeName, MTLTextureType* type, MTLDataType* dataType,
+	BOOL* depth, MTLArgumentAccess* access)
+{
+	TextureDescription description;
+	if (!describeTexture(typeName, description)) {
+		return false;
+	}
+	*type = description.type;
+	*dataType = description.dataType;
+	*depth = description.depth;
+	*access = description.access;
+	return true;
+}
+
 @interface MTLTextureBindingInternal : MTLBindingInternal <MTLTextureBinding>
 - (instancetype)initWithInfo: (const Indium::ArgumentInfo&)info description: (const TextureDescription&)description;
 @end
@@ -446,11 +488,49 @@ static NSArray<id<MTLBinding>>* bindingsForFunction(const std::shared_ptr<Indium
                       fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
                                options: (MTLPipelineOption)options
 {
+	return [self initWithVertexFunction: vertexFunction fragmentFunction: fragmentFunction vertexDescriptor: nil options: options];
+}
+
+// The vertex arguments also list the buffers the pipeline's vertex descriptor gives the vertex function's
+// [[stage_in]] attributes, one buffer argument for each buffer index an attribute it reads names, called
+// "vertexBuffer.N" (my reading of Metal's reflection; applications bind by the index, as WoW's client does,
+// and bind nothing the reflection does not list).
+- (instancetype)initWithVertexFunction: (std::shared_ptr<Indium::Function>)vertexFunction
+                      fragmentFunction: (std::shared_ptr<Indium::Function>)fragmentFunction
+                      vertexDescriptor: (MTLVertexDescriptor*)vertexDescriptor
+                               options: (MTLPipelineOption)options
+{
 	self = [super init];
 	if (self != nil) {
 		_vertexBindings = [bindingsForFunction(vertexFunction, options) copy];
 		_fragmentBindings = [bindingsForFunction(fragmentFunction, options) copy];
-		_vertexArguments = [argumentsForFunction(vertexFunction, options) copy];
+		NSMutableArray<MTLArgument*>* vertexArguments = [[argumentsForFunction(vertexFunction, options) mutableCopy] autorelease];
+		if (vertexFunction && vertexDescriptor && (options & (MTLPipelineOptionArgumentInfo | MTLPipelineOptionBufferTypeInfo))) {
+			NSMutableIndexSet* added = [NSMutableIndexSet indexSet];
+			for (MTLArgument* argument in vertexArguments) {
+				if (argument.type == MTLArgumentTypeBuffer) {
+					[added addIndex: argument.index];
+				}
+			}
+			for (const auto& info: vertexFunction->argumentInfo()) {
+				if (info.kind != Indium::ArgumentKind::VertexInput) {
+					continue;
+				}
+				const NSUInteger buffer = vertexDescriptor.attributes[info.index].bufferIndex;
+				if ([added containsIndex: buffer]) {
+					continue;
+				}
+				[added addIndex: buffer];
+				Indium::ArgumentInfo bufferInfo;
+				bufferInfo.kind = Indium::ArgumentKind::Buffer;
+				bufferInfo.index = buffer;
+				bufferInfo.name = "vertexBuffer." + std::to_string(buffer);
+				MTLArgument* argument = [[MTLArgument alloc] initWithInfo: bufferInfo options: options];
+				[vertexArguments addObject: argument];
+				[argument release];
+			}
+		}
+		_vertexArguments = [vertexArguments copy];
 		_fragmentArguments = [argumentsForFunction(fragmentFunction, options) copy];
 	}
 	return self;

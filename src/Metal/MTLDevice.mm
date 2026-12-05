@@ -843,6 +843,7 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	if (reflection) {
 		*reflection = [[[MTLRenderPipelineReflection alloc] initWithVertexFunction: ((MTLFunctionInternal*)descriptor.vertexFunction).function
 		                                                         fragmentFunction: ((MTLFunctionInternal*)descriptor.fragmentFunction).function
+		                                                         vertexDescriptor: descriptor.vertexDescriptor
 		                                                                  options: options] autorelease];
 	}
 	return [[MTLRenderPipelineStateInternal alloc] initWithState: pso device: self label: descriptor.label];

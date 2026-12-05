@@ -66,6 +66,15 @@ typedef NS_ENUM(NSInteger, MTLBindingType) {
 @property(readonly) NSUInteger bufferAlignment;
 @property(readonly) NSUInteger bufferDataSize;
 @property(readonly) MTLStructType* bufferStructType;
+@property(readonly) MTLDataType bufferDataType;
+@property(readonly) MTLPointerType* bufferPointerType;
+@property(readonly) MTLArgumentAccess access;
+@property(readonly) NSUInteger arrayLength;
+@property(readonly) MTLTextureType textureType;
+@property(readonly) MTLDataType textureDataType;
+@property(readonly, getter=isDepthTexture) BOOL depthTexture;
+@property(readonly) NSUInteger threadgroupMemoryAlignment;
+@property(readonly) NSUInteger threadgroupMemoryDataSize;
 
 @end
 
